@@ -290,20 +290,34 @@ async function chatJson(c: Compat, model: string, system: string, prompt: string
   throw new LlmError(`Model "${model}" tidak menghasilkan JSON yang valid. Coba pilih model lain via "bang-story config set llmModels.<provider> <model>" atau flag --llm-model.`)
 }
 
+export interface LlmOverride {
+  provider?: LlmProvider
+  model?: string
+}
+
 export interface ActiveLlm {
   provider: LlmProvider
   model: string
 }
 
-export function activeLlm(): ActiveLlm {
+export function activeLlm(override?: LlmOverride): ActiveLlm {
   const s = getSettings()
-  return { provider: s.llmProvider, model: s.llmModels[s.llmProvider]?.trim() ?? '' }
+  const provider = override?.provider ?? s.llmProvider
+  const model = (override?.model ?? s.llmModels[provider] ?? '').trim()
+  return { provider, model }
 }
 
-/** Generates a JSON object that follows `schema` with whichever LLM the user made active. */
-export async function generateJson<T>(req: { system: string; prompt: string; schema: object; name: string; signal?: AbortSignal }): Promise<T> {
-  const { provider, model } = activeLlm()
+/** Generates a JSON object that follows `schema` with whichever LLM the user made active (or per-call override). */
+export async function generateJson<T>(req: {
+  system: string
+  prompt: string
+  schema: object
+  name: string
+  signal?: AbortSignal
+  llm?: LlmOverride
+}): Promise<T> {
+  const { provider, model } = activeLlm(req.llm)
   if (!model) throw new LlmError(`Pilih model ${PROVIDER_NAMES[provider]} dulu via "bang-story config set llmModels.${provider} <model>" atau flag --llm-model.`)
-  if (provider === 'gemini') return (await gemini.generateJson(model, req.system, req.prompt, req.schema)) as T
+  if (provider === 'gemini') return (await gemini.generateJson(model, req.system, req.prompt, req.schema, req.signal)) as T
   return (await chatJson(compat(provider), model, req.system, req.prompt, req.schema, req.name, req.signal)) as T
 }

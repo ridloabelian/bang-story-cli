@@ -4,7 +4,7 @@ import { estimateNarrationMs, needsVisual } from '@shared/script'
 import { getStyle } from '@shared/styles'
 import type { CameraPresetId, Clip, MotionStrength, MusicPrompt, ProjectBundle, TransitionId } from '@shared/types'
 import { applyVisuals, charactersOf, clipsOf, getBundle, getProject, replaceScript, type SceneVisual } from './repo'
-import { generateJson } from './services/llm'
+import { generateJson, type LlmOverride } from './services/llm'
 
 const CAMERA_IDS = CAMERA_PRESETS.map((c) => c.id)
 const STRENGTH_IDS = MOTION_STRENGTHS.map((m) => m.id)
@@ -54,7 +54,7 @@ interface ScriptPlan {
 }
 
 /** Writes the scene-by-scene script (story and voice-over) that the user reviews before any visuals exist. */
-export async function generateScript(projectId: string): Promise<ProjectBundle> {
+export async function generateScript(projectId: string, llm?: LlmOverride, signal?: AbortSignal): Promise<ProjectBundle> {
   const project = getProject(projectId)
   if (!project.synopsis.trim()) throw new Error('Tulis ide cerita atau sinopsis dulu.')
   const lang = languageOf(project.language)
@@ -74,7 +74,7 @@ export async function generateScript(projectId: string): Promise<ProjectBundle> 
     `Write exactly ${count} scenes.`
   ].join('\n\n')
 
-  const plan = await generateJson<ScriptPlan>({ system, prompt, schema: SCRIPT_SCHEMA, name: 'script' })
+  const plan = await generateJson<ScriptPlan>({ system, prompt, schema: SCRIPT_SCHEMA, name: 'script', llm, signal })
   const scenes = (plan.scenes ?? []).filter((c) => str(c.narration) || str(c.story))
   if (!scenes.length) throw new Error('Model tidak menghasilkan adegan. Coba lagi atau pilih model lain via "bang-story config set llmModels.<provider> <model>".')
 
@@ -245,7 +245,7 @@ function visualText(a: VisualScene): string {
  * Designs one image per scene (plus camera move, transition and AI-video direction) from the reviewed
  * script. "missing" only covers scenes without a plan or whose story changed since; "all" redoes every scene.
  */
-export async function generateVisuals(projectId: string, mode: 'missing' | 'all'): Promise<ProjectBundle> {
+export async function generateVisuals(projectId: string, mode: 'missing' | 'all', llm?: LlmOverride, signal?: AbortSignal): Promise<ProjectBundle> {
   const project = getProject(projectId)
   const clips = clipsOf(projectId)
   if (!clips.length) throw new Error('Naskah masih kosong. Tambahkan adegan dulu.')
@@ -280,7 +280,7 @@ export async function generateVisuals(projectId: string, mode: 'missing' | 'all'
     `Allowed camera values: ${CAMERA_IDS.join(', ')}. Allowed strength values: ${STRENGTH_IDS.join(', ')}. Allowed transition values: ${TRANSITION_IDS.join(', ')}.`
   ].join('\n\n')
 
-  const plan = await generateJson<VisualPlan>({ system, prompt, schema: VISUAL_SCHEMA, name: 'visuals' })
+  const plan = await generateJson<VisualPlan>({ system, prompt, schema: VISUAL_SCHEMA, name: 'visuals', llm, signal })
   const answers = (plan.scenes ?? []).filter((s) => str(s.setting) || str(s.action))
   if (!answers.length) throw new Error('Model tidak menghasilkan visual. Coba lagi atau pilih model lain via "bang-story config set llmModels.<provider> <model>".')
 
@@ -346,7 +346,7 @@ const MUSIC_SCHEMA = {
 }
 
 /** A prompt for background music that suits the story, to paste into Suno or another music AI. */
-export async function generateMusicPrompt(projectId: string): Promise<MusicPrompt> {
+export async function generateMusicPrompt(projectId: string, llm?: LlmOverride, signal?: AbortSignal): Promise<MusicPrompt> {
   const b = getBundle(projectId)
   const p = b.project
   const clips = b.clips
@@ -369,7 +369,7 @@ export async function generateMusicPrompt(projectId: string): Promise<MusicPromp
     `Video length: about ${durationSec} seconds.`,
     `Scenes:\n${scenes}`
   ].join('\n\n')
-  const r = await generateJson<Partial<MusicPrompt>>({ system, prompt, schema: MUSIC_SCHEMA, name: 'music' })
+  const r = await generateJson<Partial<MusicPrompt>>({ system, prompt, schema: MUSIC_SCHEMA, name: 'music', llm, signal })
   const out: MusicPrompt = {
     title: str(r.title),
     style: str(r.style),

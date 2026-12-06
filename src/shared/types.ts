@@ -249,6 +249,11 @@ export interface NewProjectInput {
   aspectRatio?: AspectRatio
   styleId?: string
   ttsProvider?: TtsProvider
+  ttsVoice?: string
+  imageModel?: string | null
+  videoModel?: string | null
+  videoResolution?: string | null
+  editor?: Partial<EditorSettings>
 }
 
 export interface KeyStatus {

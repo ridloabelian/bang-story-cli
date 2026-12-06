@@ -152,7 +152,7 @@ program
 
       spinner.succeed(pc.green('Video berhasil dibuat!'))
       p.note(
-        `File Video : ${pc.bold(pc.white(result.videoPath))}\n` +
+        `File Video : ${pc.bold(pc.white(result.videoPath ?? '-'))}\n` +
         `Subtitle   : ${pc.bold(pc.white(result.srtPath ?? '-'))}\n` +
         `ID Proyek  : ${result.project.id}`,
         'Hasil Ekspor'
@@ -209,7 +209,7 @@ program
       })
 
       spinner.succeed(pc.green('Selesai!'))
-      console.log('\n' + pc.bold(pc.green('✓ Video siap:')) + ' ' + result.videoPath)
+      if (result.videoPath) console.log('\n' + pc.bold(pc.green('✓ Video siap:')) + ' ' + result.videoPath)
       if (result.srtPath) console.log(pc.bold(pc.blue('✓ Subtitle:')) + ' ' + result.srtPath)
     } catch (err) {
       spinner.fail(pc.red('Gagal: ' + (err as Error).message))

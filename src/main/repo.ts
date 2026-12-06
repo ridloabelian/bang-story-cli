@@ -159,11 +159,13 @@ export function createProject(input: NewProjectInput): Project {
   const now = Date.now()
   const id = randomUUID()
   const tts = input.ttsProvider ?? s.defaultTtsProvider
+  const voice = input.ttsVoice !== undefined ? input.ttsVoice : tts === 'gemini' ? 'Charon' : ''
+  const editor: EditorSettings = { ...DEFAULT_EDITOR, ...(input.editor ?? {}) }
   getDb()
     .prepare(
       `INSERT INTO projects (id, title, synopsis, duration_sec, language, aspect_ratio, style_id, tts_provider, tts_voice,
-        image_model, video_model, status, step, editor_json, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', 1, ?, ?, ?)`
+        image_model, video_model, video_resolution, status, step, editor_json, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', 1, ?, ?, ?)`
     )
     .run(
       id,
@@ -174,14 +176,64 @@ export function createProject(input: NewProjectInput): Project {
       input.aspectRatio ?? '16:9',
       input.styleId ?? 'stickman',
       tts,
-      tts === 'gemini' ? 'Charon' : '',
-      s.imageModel,
-      s.videoModel,
-      JSON.stringify(DEFAULT_EDITOR),
+      voice,
+      input.imageModel !== undefined ? input.imageModel : s.imageModel,
+      input.videoModel !== undefined ? input.videoModel : s.videoModel,
+      input.videoResolution ?? null,
+      JSON.stringify(editor),
       now,
       now
     )
   projectDir(id)
+  return getProject(id)
+}
+
+export function updateProject(
+  id: string,
+  patch: Partial<Pick<Project, 'title' | 'ttsProvider' | 'ttsVoice' | 'imageModel' | 'videoModel' | 'videoResolution' | 'status' | 'step'>> & {
+    editor?: Partial<EditorSettings>
+  }
+): Project {
+  const current = getProject(id)
+  const sets: string[] = ['updated_at = @now']
+  const params: Record<string, unknown> = { id, now: Date.now() }
+  if (patch.title !== undefined) {
+    sets.push('title = @title')
+    params.title = patch.title
+  }
+  if (patch.ttsProvider !== undefined) {
+    sets.push('tts_provider = @ttsProvider')
+    params.ttsProvider = patch.ttsProvider
+  }
+  if (patch.ttsVoice !== undefined) {
+    sets.push('tts_voice = @ttsVoice')
+    params.ttsVoice = patch.ttsVoice
+  }
+  if (patch.imageModel !== undefined) {
+    sets.push('image_model = @imageModel')
+    params.imageModel = patch.imageModel
+  }
+  if (patch.videoModel !== undefined) {
+    sets.push('video_model = @videoModel')
+    params.videoModel = patch.videoModel
+  }
+  if (patch.videoResolution !== undefined) {
+    sets.push('video_resolution = @videoResolution')
+    params.videoResolution = patch.videoResolution
+  }
+  if (patch.status !== undefined) {
+    sets.push('status = @status')
+    params.status = patch.status
+  }
+  if (patch.step !== undefined) {
+    sets.push('step = @step')
+    params.step = patch.step
+  }
+  if (patch.editor !== undefined) {
+    sets.push('editor_json = @editorJson')
+    params.editorJson = JSON.stringify({ ...current.editor, ...patch.editor })
+  }
+  getDb().prepare(`UPDATE projects SET ${sets.join(', ')} WHERE id = @id`).run(params)
   return getProject(id)
 }
 

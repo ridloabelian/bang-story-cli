@@ -109,6 +109,10 @@ export function awaitJob(
   onProgress?: (progress: number, message?: string) => void,
   signal?: AbortSignal
 ): Promise<Job> {
+  if (signal?.aborted) {
+    void cancelJob(jobId)
+    return Promise.reject(new Error('Dibatalkan'))
+  }
   return new Promise((resolve, reject) => {
     const check = () => {
       const raw = getJobRaw(jobId)
