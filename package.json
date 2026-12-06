@@ -9,6 +9,12 @@
   "bin": {
     "bang-story": "./dist/cli.js"
   },
+  "files": [
+    "dist",
+    "resources/fonts",
+    "resources/licenses",
+    "resources/whisper"
+  ],
   "scripts": {
     "dev": "tsx src/cli.ts",
     "build": "tsup",
