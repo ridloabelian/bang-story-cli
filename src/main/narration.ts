@@ -2,14 +2,13 @@ import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import ffmpegStatic from 'ffmpeg-static'
 import { WHISPER_TIMING, captionNeedsSync, estimateWordTimings } from '@shared/captions'
 import { estimateNarrationMs } from '@shared/script'
 import { spokenWords, stripVoiceTags } from '@shared/speech'
 import type { Clip, Job, Project, WordTiming } from '@shared/types'
 import { emit } from './events'
 import { runJob, type TaskCtx } from './jobs'
-import { assetAbsPath, binPath, dataDir } from './paths'
+import { assetAbsPath, dataDir, resolveFfmpegPath } from './paths'
 import {
   activeProjectJob,
   clipsOf,
@@ -49,7 +48,7 @@ interface Segment {
 
 function ffmpeg(args: string[], signal: AbortSignal): Promise<string> {
   return new Promise((resolve, reject) => {
-    const p = execFile(binPath(ffmpegStatic!), ['-hide_banner', '-nostats', ...args], { windowsHide: true, maxBuffer: 32 * 1024 * 1024 }, (err, _out, stderr) => {
+    const p = execFile(resolveFfmpegPath(), ['-hide_banner', '-nostats', ...args], { windowsHide: true, maxBuffer: 32 * 1024 * 1024 }, (err, _out, stderr) => {
       if (signal.aborted) return reject(new Error('Dibatalkan'))
       if (err) return reject(new Error(`FFmpeg gagal: ${String(stderr).split('\n').slice(-4).join(' ').trim()}`))
       resolve(String(stderr))
@@ -249,7 +248,7 @@ export function generateNarration(projectId: string, mode: 'missing' | 'all'): J
   return runJob(job, 'tts', async (ctx) => {
     const p = getProject(projectId)
     const voice = p.ttsVoice || (p.ttsProvider === 'gemini' ? 'Charon' : '')
-    if (p.ttsProvider === 'elevenlabs' && !voice) throw new Error('Pilih suara ElevenLabs dulu di langkah Ide cerita.')
+    if (p.ttsProvider === 'elevenlabs' && !voice) throw new Error('Suara ElevenLabs belum dipilih. Gunakan --voice <id> atau cek daftar dengan "bang-story voices elevenlabs".')
     const clips = targets.map((c) => getClip(c.id)).filter((c) => c.narration.trim())
     const groups = parts(clips, p.ttsProvider)
     const tmp = join(dataDir(), 'tmp', `narration-${ctx.jobId}`)
@@ -292,7 +291,7 @@ export function generateNarration(projectId: string, mode: 'missing' | 'all'): J
 export function syncCaptions(projectId: string, mode: 'stale' | 'all' = 'stale'): Job {
   const running = activeProjectJob(projectId, 'align')
   if (running) return running
-  if (!whisperReady()) throw new Error('Model Whisper belum diunduh. Unduh dulu di Pengaturan, bagian Caption akurat.')
+  if (!whisperReady()) throw new Error('Whisper belum siap. Jalankan "bang-story whisper status" atau "bang-story whisper download" terlebih dahulu.')
   const targets = clipsOf(projectId).filter((c) => {
     const a = getAsset(c.audioAssetId)
     return !!a && (mode === 'all' ? a.provider !== 'elevenlabs' : captionNeedsSync(a))

@@ -6,7 +6,11 @@ import { getSettings } from './settings'
 // Load .env automatically
 dotenv.config()
 
-const PROVIDERS: ApiProvider[] = ['higgsfield', 'gemini', 'elevenlabs', 'openrouter', 'groq', 'custom']
+export const PROVIDERS: ApiProvider[] = ['higgsfield', 'gemini', 'elevenlabs', 'openrouter', 'groq', 'custom']
+
+export function isValidProvider(value: string): value is ApiProvider {
+  return (PROVIDERS as string[]).includes(value)
+}
 
 export const PROVIDER_NAMES: Record<ApiProvider, string> = {
   higgsfield: 'Higgsfield',
@@ -48,13 +52,29 @@ function row(provider: ApiProvider): SecretRow | undefined {
 }
 
 export function setSecret(provider: ApiProvider, value: string): void {
-  const buf = Buffer.from(value.trim(), 'utf8')
+  if (!isValidProvider(provider)) {
+    throw new Error(`Provider tidak dikenal: "${provider}". Pilihan yang tersedia: ${PROVIDERS.join(', ')}.`)
+  }
+  const trimmed = value.trim()
+  if (!trimmed) {
+    throw new Error(`Kunci API untuk ${PROVIDER_NAMES[provider]} tidak boleh kosong.`)
+  }
+  const buf = Buffer.from(trimmed, 'utf8')
   getDb()
     .prepare(
       `INSERT INTO secrets (provider, value) VALUES (?, ?)
        ON CONFLICT(provider) DO UPDATE SET value = excluded.value, last_ok = NULL, last_message = NULL, checked_at = NULL`
     )
     .run(provider, buf)
+}
+
+export function secretSource(provider: ApiProvider): 'env' | 'db' | null {
+  for (const envVar of PROVIDER_ENV_VARS[provider] ?? []) {
+    if (process.env[envVar]?.trim()) return 'env'
+  }
+  const r = row(provider)
+  if (!r || !r.value || r.value.length === 0) return null
+  return 'db'
 }
 
 export function getSecret(provider: ApiProvider): string | null {

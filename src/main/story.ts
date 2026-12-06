@@ -76,7 +76,7 @@ export async function generateScript(projectId: string): Promise<ProjectBundle> 
 
   const plan = await generateJson<ScriptPlan>({ system, prompt, schema: SCRIPT_SCHEMA, name: 'script' })
   const scenes = (plan.scenes ?? []).filter((c) => str(c.narration) || str(c.story))
-  if (!scenes.length) throw new Error('Model tidak menghasilkan adegan. Coba lagi atau pilih model lain di Pengaturan.')
+  if (!scenes.length) throw new Error('Model tidak menghasilkan adegan. Coba lagi atau pilih model lain via "bang-story config set llmModels.<provider> <model>".')
 
   replaceScript(
     projectId,
@@ -282,7 +282,7 @@ export async function generateVisuals(projectId: string, mode: 'missing' | 'all'
 
   const plan = await generateJson<VisualPlan>({ system, prompt, schema: VISUAL_SCHEMA, name: 'visuals' })
   const answers = (plan.scenes ?? []).filter((s) => str(s.setting) || str(s.action))
-  if (!answers.length) throw new Error('Model tidak menghasilkan visual. Coba lagi atau pilih model lain di Pengaturan.')
+  if (!answers.length) throw new Error('Model tidak menghasilkan visual. Coba lagi atau pilih model lain via "bang-story config set llmModels.<provider> <model>".')
 
   // Match answers to scenes by number; anything unnumbered fills the remaining targets in order.
   const byNumber = new Map<number, (typeof answers)[number]>()

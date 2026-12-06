@@ -2,12 +2,11 @@ import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
-import ffmpegStatic from 'ffmpeg-static'
 import { visualSourceOf } from '@shared/script'
 import { MIN_ITEM_MS, splitNarration, voiceSpan, wordGapNear } from '@shared/timeline'
 import type { Asset, Clip, ProjectBundle } from '@shared/types'
 import { emit } from './events'
-import { assetAbsPath, binPath } from './paths'
+import { assetAbsPath, resolveFfmpegPath } from './paths'
 import { getAsset, getBundle, getClip, insertAsset, insertClipAfter, patchClip, patchClipText, touchProject } from './repo'
 
 /**
@@ -19,7 +18,7 @@ function cutAudio(src: string, out: string, fromSec: number, toSec: number | nul
   const range = toSec == null ? `atrim=start=${fromSec.toFixed(4)}` : `atrim=start=${fromSec.toFixed(4)}:end=${toSec.toFixed(4)}`
   return new Promise((resolve, reject) => {
     execFile(
-      binPath(ffmpegStatic!),
+      resolveFfmpegPath(),
       ['-hide_banner', '-y', '-i', src, '-af', `${range},asetpts=PTS-STARTPTS`, '-c:a', 'pcm_s16le', out],
       { windowsHide: true },
       (err, _o, stderr) => (err ? reject(new Error(`Gagal memotong suara: ${String(stderr).trim().split('\n').pop()}`)) : resolve())

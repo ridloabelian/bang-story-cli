@@ -13,7 +13,7 @@ function client(key?: string): GoogleGenAI {
 function friendly(e: unknown): Error {
   const msg = (e as Error)?.message ?? String(e)
   if (/API key not valid|API_KEY_INVALID|PERMISSION_DENIED|401|403/i.test(msg))
-    return new Error('Kunci Gemini ditolak. Periksa kunci di Pengaturan.')
+    return new Error('Kunci Gemini ditolak. Periksa atau perbarui dengan "bang-story config set-key gemini <kunci>" atau di file .env.')
   if (/RESOURCE_EXHAUSTED|429/i.test(msg)) return new Error('Kuota Gemini habis atau terlalu banyak permintaan. Coba lagi sebentar.')
   if (/not found|404/i.test(msg)) return new Error(`Model Gemini tidak tersedia untuk kunci ini: ${msg}`)
   return new Error(`Gemini gagal: ${msg}`)

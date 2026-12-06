@@ -1,7 +1,6 @@
 import { spawn } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import ffmpegStatic from 'ffmpeg-static'
 import {
   CAPTION_BOX_PAD,
   CAPTION_BOX_RADIUS,
@@ -24,12 +23,11 @@ import type { Asset, Clip, ExportOptions, ImageOverlay, Job, ProjectBundle, Text
 import { emit } from './events'
 import { runJob, type TaskCtx } from './jobs'
 import { fontMeasure } from './fontMetrics'
-import { assetAbsPath, binPath, dataDir, fontsDir } from './paths'
+import { assetAbsPath, dataDir, fontsDir, resolveFfmpegPath } from './paths'
 import { getBundle, insertJob, touchProject } from './repo'
 
 function ffmpegPath(): string {
-  if (!ffmpegStatic) throw new Error('FFmpeg tidak ditemukan di aplikasi')
-  return binPath(ffmpegStatic)
+  return resolveFfmpegPath()
 }
 
 function outputSize(aspect: '16:9' | '9:16', res: ExportOptions['resolution']): { w: number; h: number } {

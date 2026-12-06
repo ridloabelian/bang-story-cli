@@ -1,14 +1,13 @@
-import { execFile, execSync } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createReadStream, createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
 import { cpus } from 'node:os'
 import { join } from 'node:path'
 import { once } from 'node:events'
-import ffmpegStatic from 'ffmpeg-static'
 import type { WhisperStatus } from '@shared/types'
 import { alignWords, splitHeard, type Heard } from './align'
 import { emit } from './events'
-import { binPath, dataDir } from './paths'
+import { dataDir, packageRoot, resolveFfmpegPath } from './paths'
 
 /**
  * Local speech recognition with whisper.cpp (bundled `whisper-cli` or system whisper-cli) and the
@@ -37,24 +36,44 @@ export function cliPath(): string {
 
   // Check bundled Windows binary if on Windows
   if (process.platform === 'win32') {
-    const bundledWin = join(process.cwd(), 'resources', 'whisper', 'whisper-cli.exe')
-    if (existsSync(bundledWin)) return bundledWin
+    const pkgWin = join(packageRoot(), 'resources', 'whisper', 'whisper-cli.exe')
+    if (existsSync(pkgWin)) return pkgWin
+    const cwdWin = join(process.cwd(), 'resources', 'whisper', 'whisper-cli.exe')
+    if (existsSync(cwdWin)) return cwdWin
   }
 
-  // Check system PATH
+  // Check system PATH without shell interpolation
   try {
-    const whichCmd = process.platform === 'win32' ? 'where whisper-cli.exe' : 'which whisper-cli'
-    const found = execSync(whichCmd, { stdio: ['pipe', 'pipe', 'ignore'], encoding: 'utf8' }).trim().split('\n')[0]
+    const whichCmd = process.platform === 'win32' ? 'where' : 'which'
+    const whichArg = process.platform === 'win32' ? 'whisper-cli.exe' : 'whisper-cli'
+    const found = execFileSync(whichCmd, [whichArg], { stdio: ['pipe', 'pipe', 'ignore'], encoding: 'utf8', windowsHide: true })
+      .trim()
+      .split(/\r?\n/)[0]
+      ?.trim()
     if (found && existsSync(found)) return found
   } catch {}
 
-  // Common mac paths
+  // Common macOS and Linux paths
   if (process.platform === 'darwin') {
     if (existsSync('/opt/homebrew/bin/whisper-cli')) return '/opt/homebrew/bin/whisper-cli'
     if (existsSync('/usr/local/bin/whisper-cli')) return '/usr/local/bin/whisper-cli'
+  } else if (process.platform === 'linux') {
+    if (existsSync('/usr/local/bin/whisper-cli')) return '/usr/local/bin/whisper-cli'
+    if (existsSync('/usr/bin/whisper-cli')) return '/usr/bin/whisper-cli'
   }
 
   return process.platform === 'win32' ? 'whisper-cli.exe' : 'whisper-cli'
+}
+
+export function whisperBinaryReady(): boolean {
+  const p = cliPath()
+  if (existsSync(p)) return true
+  try {
+    execFileSync(p, ['-h'], { stdio: 'ignore', windowsHide: true })
+    return true
+  } catch {
+    return false
+  }
 }
 
 let download: { ctrl: AbortController; received: number; phase: 'downloading' | 'verifying' } | null = null
@@ -73,15 +92,7 @@ export function whisperStatus(): WhisperStatus {
 }
 
 export function whisperReady(): boolean {
-  if (whisperStatus().state !== 'ready') return false
-  const p = cliPath()
-  if (existsSync(p)) return true
-  try {
-    execSync(`${p} -h`, { stdio: 'ignore' })
-    return true
-  } catch {
-    return false
-  }
+  return whisperStatus().state === 'ready' && whisperBinaryReady()
 }
 
 function sha256(file: string): Promise<string> {
@@ -96,7 +107,7 @@ function sha256(file: string): Promise<string> {
 
 /** Downloads the model, resuming a partial file, and checks it against the published SHA-256. */
 export async function downloadModel(onProgress?: (received: number, total: number) => void): Promise<void> {
-  if (download || whisperReady()) return
+  if (download || whisperStatus().state === 'ready') return
   const part = `${modelPath()}.part`
   const ctrl = new AbortController()
   download = { ctrl, received: existsSync(part) ? statSync(part).size : 0, phase: 'downloading' }
@@ -186,7 +197,7 @@ export async function recognize(audio: string, language: string, tmp: string, si
   if (!whisperReady()) throw new Error('Model Whisper belum siap. Jalankan "bang-story whisper download" terlebih dahulu.')
   mkdirSync(tmp, { recursive: true })
   const wav = join(tmp, `whisper-${Date.now()}-${Math.random().toString(36).slice(2)}.wav`)
-  await run(binPath(ffmpegStatic!), ['-hide_banner', '-y', '-i', audio, '-ar', '16000', '-ac', '1', '-c:a', 'pcm_s16le', wav], signal)
+  await run(resolveFfmpegPath(), ['-hide_banner', '-y', '-i', audio, '-ar', '16000', '-ac', '1', '-c:a', 'pcm_s16le', wav], signal)
   const outBase = wav.replace(/\.wav$/, '')
   const threads = String(Math.max(2, Math.min(8, Math.floor(cpus().length / 2))))
   await run(

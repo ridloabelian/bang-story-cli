@@ -36,20 +36,20 @@ function compat(provider: CompatProvider, keyOverride?: string | null, baseOverr
   }
   if (provider === 'groq') return { provider, base: 'https://api.groq.com/openai/v1', key, headers: {} }
   const base = (baseOverride ?? getSettings().customBaseUrl).trim().replace(/\/+$/, '')
-  if (!base) throw new LlmError('Alamat endpoint custom belum diisi. Buka Pengaturan untuk menambahkannya.')
+  if (!base) throw new LlmError('Alamat endpoint custom belum diisi. Jalankan "bang-story config set customBaseUrl <url>".')
   return { provider, base, key, headers: {} }
 }
 
 function requireKey(c: Compat): void {
   if (c.provider !== 'custom' && !c.key)
-    throw new LlmError(`Kunci API ${PROVIDER_NAMES[c.provider]} belum diatur. Buka Pengaturan untuk menambahkannya.`)
+    throw new LlmError(`Kunci API ${PROVIDER_NAMES[c.provider]} belum diatur. Jalankan "bang-story config set-key ${c.provider} <kunci>" atau setel di file .env.`)
 }
 
 const KEY_PROBLEM = /api key|credential|unauthenticated|unauthori[sz]ed|user not found/i
 
 function friendlyStatus(c: Compat, status: number, detail: string): string {
   const name = PROVIDER_NAMES[c.provider]
-  if (status === 401 || (status === 400 && KEY_PROBLEM.test(detail))) return `Kunci ${name} ditolak. Periksa kunci di Pengaturan.`
+  if (status === 401 || (status === 400 && KEY_PROBLEM.test(detail))) return `Kunci ${name} ditolak. Periksa atau perbarui dengan "bang-story config set-key ${c.provider} <kunci>".`
   if (status === 402) return `Saldo atau limit kredit ${name} habis. Isi ulang lalu coba lagi.`
   if (status === 403) return `${name} menolak permintaan ini: ${detail}`
   if (status === 404) return `Model atau layanan tidak ditemukan di ${name}: ${detail}`
@@ -287,7 +287,7 @@ async function chatJson(c: Compat, model: string, system: string, prompt: string
   if (lastError instanceof LlmError) throw lastError
   if (lastError instanceof BadReply && lastError.message === 'length')
     throw new LlmError(`Jawaban model "${model}" terpotong sebelum selesai. Coba durasi video lebih pendek atau model dengan output lebih panjang.`)
-  throw new LlmError(`Model "${model}" tidak menghasilkan JSON yang valid. Coba pilih model lain di Pengaturan.`)
+  throw new LlmError(`Model "${model}" tidak menghasilkan JSON yang valid. Coba pilih model lain via "bang-story config set llmModels.<provider> <model>" atau flag --llm-model.`)
 }
 
 export interface ActiveLlm {
@@ -303,7 +303,7 @@ export function activeLlm(): ActiveLlm {
 /** Generates a JSON object that follows `schema` with whichever LLM the user made active. */
 export async function generateJson<T>(req: { system: string; prompt: string; schema: object; name: string; signal?: AbortSignal }): Promise<T> {
   const { provider, model } = activeLlm()
-  if (!model) throw new LlmError(`Pilih model ${PROVIDER_NAMES[provider]} dulu di Pengaturan › Kunci API dan model.`)
+  if (!model) throw new LlmError(`Pilih model ${PROVIDER_NAMES[provider]} dulu via "bang-story config set llmModels.${provider} <model>" atau flag --llm-model.`)
   if (provider === 'gemini') return (await gemini.generateJson(model, req.system, req.prompt, req.schema)) as T
   return (await chatJson(compat(provider), model, req.system, req.prompt, req.schema, req.name, req.signal)) as T
 }

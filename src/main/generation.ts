@@ -319,7 +319,7 @@ export function generateClipTts(clipId: string): Job {
     let estimated = false
     const voice = p.ttsVoice || (p.ttsProvider === 'gemini' ? 'Charon' : '')
     if (p.ttsProvider === 'elevenlabs') {
-      if (!voice) throw new Error('Pilih suara ElevenLabs dulu di langkah Ide cerita.')
+      if (!voice) throw new Error('Suara ElevenLabs belum dipilih. Gunakan --voice <id> atau cek daftar dengan "bang-story voices elevenlabs".')
       const out = await eleven.speak(text, voice, p.language, ctx.signal)
       rel = saveFile(p.id, 'audio', '.mp3', out.audio)
       words = out.words

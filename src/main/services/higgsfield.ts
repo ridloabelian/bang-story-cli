@@ -22,7 +22,7 @@ function authHeader(cred?: string): string {
 }
 
 function friendly(status: number, detail: string): ApiError {
-  if (status === 401) return new ApiError('Kunci Higgsfield tidak valid. Tempel ulang hasil tombol "Copy API key" dari console Higgsfield di Pengaturan.', status)
+  if (status === 401) return new ApiError('Kunci Higgsfield tidak valid. Tempel ulang hasil tombol "Copy API key" dari console Higgsfield lewat "bang-story config set-key higgsfield <kunci>" atau file .env.', status)
   if (status === 403) return new ApiError('Kredit Higgsfield tidak cukup. Isi ulang di dashboard Higgsfield.', status)
   if (status === 400 && /concurrent/i.test(detail))
     return new ApiError('Terlalu banyak proses bersamaan di Higgsfield.', status, true)

@@ -1,5 +1,5 @@
-import { charactersOf, clipsOf, createProject, getBundle, getProject } from './repo'
-import { generateScript, generateVisuals, generateMusicPrompt } from './story'
+import { charactersOf, clipsOf, createProject, getProject } from './repo'
+import { generateScript, generateVisuals } from './story'
 import {
   generateCharacterSheet,
   generateMissingImages,
@@ -9,7 +9,7 @@ import { generateNarration, syncCaptions } from './narration'
 import { startExport } from './exporter'
 import { awaitJob, awaitJobs } from './jobs'
 import { whisperReady } from './whisper'
-import type { AspectRatio, ExportOptions, Job, NewProjectInput, Project, TtsProvider } from '@shared/types'
+import type { AspectRatio, ExportOptions, Project, TtsProvider } from '@shared/types'
 
 export interface PipelineOptions {
   synopsis: string

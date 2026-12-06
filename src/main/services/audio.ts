@@ -1,6 +1,5 @@
 import { execFile } from 'node:child_process'
-import ffmpegStatic from 'ffmpeg-static'
-import { binPath } from '../paths'
+import { resolveFfmpegPath } from '../paths'
 
 export function pcmToWav(pcm: Buffer, sampleRate = 24000, channels = 1, bits = 16): Buffer {
   const blockAlign = (channels * bits) / 8
@@ -35,7 +34,7 @@ interface MediaInfo {
 /** Reads duration and frame size from `ffmpeg -i`, which prints stream info and exits without an output file. */
 function probe(absPath: string): Promise<MediaInfo> {
   return new Promise((resolve) => {
-    execFile(binPath(ffmpegStatic!), ['-hide_banner', '-i', absPath], { windowsHide: true }, (_err, _stdout, stderr) => {
+    execFile(resolveFfmpegPath(), ['-hide_banner', '-i', absPath], { windowsHide: true }, (_err, _stdout, stderr) => {
       const text = String(stderr)
       const d = /Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/.exec(text)
       const size = /Stream #\d+:\d+.*?: Video:.*?,\s*(\d{2,5})x(\d{2,5})/.exec(text)

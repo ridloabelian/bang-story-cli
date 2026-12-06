@@ -1,3 +1,4 @@
+import { chmodSync } from 'node:fs'
 import Database from 'better-sqlite3'
 import { dbPath } from '../paths'
 
@@ -138,7 +139,15 @@ const MIGRATIONS: string[] = [
 
 export function getDb(): Database.Database {
   if (db) return db
-  db = new Database(dbPath())
+  const path = dbPath()
+  db = new Database(path)
+  if (process.platform !== 'win32') {
+    try {
+      chmodSync(path, 0o600)
+    } catch {
+      // Ignore chmod failure on filesystems that do not support POSIX permissions.
+    }
+  }
   db.pragma('journal_mode = WAL')
   db.pragma('foreign_keys = ON')
   const version = db.pragma('user_version', { simple: true }) as number
