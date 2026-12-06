@@ -8,6 +8,32 @@ Cara menaikkan versi ada di [docs/pengembangan.md](docs/pengembangan.md#versi-da
 
 ## [Belum dirilis]
 
+### Ditambahkan
+- Perintah CLI baru dan lanjutan: `config test`, `config get`, `config set`, `captions`, `voices`, `estimate`,
+  `projects resume`, `projects export`, `projects music-prompt`, `projects duplicate`, dan `projects delete`.
+- Opsi `generate` / `run` dan `projects resume`: `--voice`, `--llm`, `--llm-model`, `--image-model`,
+  `--video-model`, `--video-res`, `--fps`, `--caption-style`, `--caption-pos`, `--caption-size`,
+  `--caption-font`, `--no-whisper`, `--no-srt`, `--music`, `--music-volume`, `--no-duck`, `--no-normalize`,
+  `--watermark`, `--stop-after`, dan mode `--json`.
+- Dukungan impor musik latar lokal dan gambar watermark/overlay (`src/main/assets.ts`).
+- Penanganan sinyal `SIGINT`/`SIGTERM` untuk membatalkan job aktif dengan rapi dan menutup SQLite.
+- Paket uji otomatis dengan Vitest (`tests/shared.test.ts`, `tests/main-core.test.ts`, dan uji ekspor FFmpeg
+  offline di `tests/export-offline.test.ts`).
+
+### Diperbaiki
+- `fontsDir()` dan `packageRoot()` tidak lagi membuat folder kosong `resources/fonts` di direktori kerja saat
+  CLI dipanggil dari luar repo.
+- `resolveFfmpegPath()` menambah fallback `FFMPEG_PATH` → `ffmpeg-static` → `ffmpeg` di sistem `PATH`.
+- Flag `--no-captions` kini berfungsi sesuai semantik Commander dan mematikan burn caption serta sinkronisasi Whisper.
+- `pipeline.ts` meneruskan `--voice`, model gambar/video, menjaga subdirektori pada `--output`, dan menghindari
+  eksekusi Whisper ganda setelah `generateNarration`.
+- `whisper.ts` memisahkan pengecekan biner (`whisperBinaryReady()`) dengan status file model agar unduhan model
+  488 MB tidak diulang ketika biner belum terpasang.
+- Pengamanan database SQLite lokal (`chmod 0600` di POSIX) serta validasi ketat opsi CLI dan provider kunci API.
+
+### Diubah
+- Porting dari aplikasi desktop Electron menjadi CLI Node.js mandiri (`src/cli.ts`, dibundle via `tsup`).
+
 ## [1.0.0] - 2026-10-02
 
 Rilis pertama Bang Story (sebelumnya bernama Studio Cerita).
@@ -58,9 +84,3 @@ Rilis pertama Bang Story (sebelumnya bernama Studio Cerita).
 - Dokumentasi pengembang: [AGENTS.md](AGENTS.md) dan folder [docs/](docs/README.md).
 - Kode dirilis dengan [lisensi MIT](LICENSE). README dilengkapi badge dan screenshot.
 - Installer Windows (`BangStory-Setup-1.0.0.exe`) dengan ikon dari logo Bang Story.
-
-### Batasan yang diketahui
-Lihat [docs/masalah-diketahui.md](docs/masalah-diketahui.md). Yang paling terasa:
-- gerak kamera di atas video masih bergetar di pratinjau (hasil ekspor halus);
-- belum ada undo/redo;
-- Whisper dan installer baru tersedia untuk Windows.

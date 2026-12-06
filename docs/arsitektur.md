@@ -4,59 +4,47 @@
 
 | Bagian | Teknologi |
 |---|---|
-| Aplikasi desktop | Electron 44 (Chromium + Node.js) |
-| Build | electron-vite 5, Vite 7 |
-| Tampilan | React 19, Tailwind CSS v4 (token di `@theme`), Zustand untuk state |
-| Bahasa | TypeScript strict |
-| Database | SQLite lewat better-sqlite3 |
-| Video/audio | FFmpeg (`ffmpeg-static`), libass untuk caption |
-| Pengenal suara | whisper.cpp (`resources/whisper/whisper-cli.exe`) + model Whisper Small |
+| Runtime & CLI | Node.js 20+, TypeScript strict, `commander`, `@clack/prompts`, `ora`, `picocolors` |
+| Build | `tsup` (ESM single bundle ke `dist/cli.js`), `tsx` untuk mode `npm run dev` |
+| Testing | Vitest (`vitest run`) + uji ekspor MP4 offline dengan FFmpeg |
+| Database | SQLite lewat `better-sqlite3` |
+| Video/audio | FFmpeg (`FFMPEG_PATH` → `ffmpeg-static` → `ffmpeg` sistem), `libass` untuk caption |
+| Pengenal suara | `whisper.cpp` (`WHISPER_PATH`, `resources/whisper/whisper-cli.exe` di Windows, atau `PATH`) + model Whisper Small |
 | AI | Gemini (`@google/genai`), API OpenAI-compatible (OpenRouter, Groq, custom), ElevenLabs, Higgsfield |
 
-## Tiga proses
+## Alur Eksekusi CLI
 
 ```
-┌──────────────── proses utama (Node, src/main) ────────────────┐
-│ database, file proyek, kunci API, panggilan AI, FFmpeg, Whisper │
-│ ipc.ts ◄── invoke ── preload ── window.api ── renderer          │
-│ events.ts ──► webContents.send ──► window.api.on.* ──► store    │
-└────────────────────────────────────────────────────────────────┘
-┌─ preload (src/preload) ─┐   ┌─ renderer (src/renderer, React) ─┐
-│ contextBridge: window.api│   │ halaman, editor, pratinjau        │
-└──────────────────────────┘   └───────────────────────────────────┘
+┌────────────────── src/cli.ts (Commander + Clack + Ora) ──────────────────┐
+│ validasi input (src/cli/validate.ts) + formatter output (src/cli/format) │
+│ penanganan SIGINT/SIGTERM → AbortController + closeDb()                  │
+└───────────────────────────────────┬──────────────────────────────────────┘
+                                    ▼
+┌──────────────────────── src/main/pipeline.ts ────────────────────────────┐
+│ runStoryPipeline() (resumable & --stop-after) / exportProject()          │
+├─────────────────┬───────────────────────┬────────────────────────────────┤
+│ story.ts (LLM)  │ generation.ts (HF/TTS)│ narration.ts + whisper.ts      │
+│                 │                       │ exporter.ts (FFmpeg + libass)  │
+└─────────────────┴───────────────────────┴────────────────────────────────┘
+                                    ▼
+┌─────────────────────────── SQLite + Disk ────────────────────────────────┐
+│ repo.ts, settings.ts, secrets.ts, assets.ts, paths.ts, db/index.ts       │
+└──────────────────────────────────────────────────────────────────────────┘
 ```
 
-- **Renderer** tidak punya akses Node. Semua yang menyentuh disk, jaringan berkunci, atau FFmpeg lewat
-  `window.api` (tipe lengkapnya di `src/shared/api.ts`).
-- **Preload** hanya meneruskan panggilan: `call('kanal')` → `ipcRenderer.invoke`. Event dari main diterima lewat
-  `listen('event:...')`.
-- **Main** mendaftarkan handler di `src/main/ipc.ts`. Handler melempar `Error` dengan pesan berbahasa Indonesia
-  yang langsung ditampilkan sebagai toast di renderer.
-
-Jendela dibuat dengan `sandbox: true`, `contextIsolation: true`, `nodeIntegration: false`.
-
-## IPC (ringkasan)
-
-| Kelompok | Kanal | Fungsi |
-|---|---|---|
-| `projects:*` | list, create, get, save, remove, duplicate | proyek dan snapshot |
-| `story:*` | script, visuals, musicPrompt | LLM: naskah, rencana visual, prompt musik |
-| `generate:*` | clipImage, clipVideo, clipTts, characterSheet, missingImages, missingVideos, missingTts, narration, syncCaptions, cancel, estimate | job AI dan estimasi kredit |
-| `clips:*` | split, detachVoice | edit timeline yang menyentuh file |
-| `assets:*` | setActive, setWords, pickMusic, pickImage | aset klip, caption, musik, logo |
-| `settings:*` | get, set, keys, setKey, setCustom, clearKey, revealKey, testKey, voices | pengaturan dan kunci API |
-| `models:list` | | daftar model live dari penyedia (dicache) |
-| `export:*` | start, defaultFolder, pickFolder, reveal | ekspor MP4 |
-| `whisper:*` | status, download, cancel, remove, openFolder | model Whisper lokal |
-| `app:*` | openExternal (hanya https), copyText, version | utilitas |
-
-Event dari main ke renderer (`src/main/events.ts`): `event:job`, `event:clip` (patch kolom klip),
-`event:character`, `event:asset`, `event:whisper`. `App.tsx` meneruskannya ke store.
+- **`src/cli.ts`**: mem-parsing argumen via `commander`, memvalidasi input, mengoordinasikan spinner progres atau
+  mode `--json` yang menjaga `stdout` tetap bersih, serta menutup koneksi SQLite lewat `closeDb()` di `finally` maupun
+  saat menerima `SIGINT`/`SIGTERM`.
+- **`src/main/pipeline.ts`**: mengorkestrasi seluruh tahap dari inisialisasi proyek, penulisan naskah, rencana visual,
+  *character sheet*, pembuatan gambar/video, narasi *continuous take*, sinkronisasi Whisper DTW (hanya klip yang
+  perlu), hingga ekspor MP4/SRT lewat `exportProject()`.
+- **`src/main/paths.ts`**: menyelesaikan lokasi akar paket (`packageRoot()`), direktori font (`fontsDir()`, tanpa
+  pernah membuat direktori kosong di `process.cwd()`), dan biner FFmpeg (`resolveFfmpegPath()`).
 
 ## Antrean job
 
-`src/main/jobs.ts` menjalankan pekerjaan panjang sebagai **job** yang tersimpan di tabel `jobs` dan dikirim ke
-renderer lewat `event:job` (progres, pesan, error).
+`src/main/jobs.ts` menjalankan pekerjaan panjang sebagai **job** yang tersimpan di tabel `jobs` dan dilaporkan lewat
+`EventEmitter` (`src/main/events.ts`):
 
 | Antrean | Batas paralel | Dipakai untuk |
 |---|---|---|
@@ -65,61 +53,37 @@ renderer lewat `event:job` (progres, pesan, error).
 | `whisper` | 1 | sinkron caption (Whisper memakai banyak core CPU) |
 | `export` | 1 | ekspor MP4 |
 
-Setiap job punya `AbortController` sehingga bisa dibatalkan (`generate:cancel`). Saat aplikasi dibuka lagi,
-`resumeJobs()` melanjutkan permintaan Higgsfield yang sudah terkirim; job lain yang terputus ditandai gagal.
+Setiap job menerima `AbortSignal` sehingga pembatalan lewat `SIGINT` (`Ctrl+C`) menghentikan proses anak FFmpeg/Whisper
+atau membatalkan antrean Higgsfield dengan bersih.
 
 ## Penyimpanan
 
-Semua data pengguna ada di folder data aplikasi (`app.getPath('userData')`). Di Windows:
-`%APPDATA%\Bang Story`.
+Semua data lokal disimpan di `dataDir()` (`src/main/paths.ts`), dengan urutan prioritas:
+1. `process.env.BANG_STORY_DATA_DIR` (jika disetel)
+2. `%APPDATA%\Bang Story` (Windows)
+3. `~/.bang-story` (Linux/macOS)
 
 ```
-%APPDATA%\Bang Story\
-  studio.db                 SQLite: proyek, klip, pemeran, aset, job, pengaturan, kunci terenkripsi, cache
-  projects\<id-proyek>\
-    images\  videos\  audio\  music\  overlays\     file hasil generate dan unggahan
-  models\whisper\ggml-small.bin                     model Whisper (diunduh dari Pengaturan)
-  tmp\                                              file sementara render/Whisper (dihapus setelah selesai)
+<dataDir>/
+  studio.db                 SQLite: proyek, klip, pemeran, aset, job, pengaturan, kunci, cache
+  projects/<id-proyek>/
+    images/  videos/  audio/  music/  overlays/     file hasil generate dan impor lokal
+  models/whisper/ggml-small.bin                     model Whisper (diunduh via whisper download)
+  tmp/                                              file sementara render/Whisper (dihapus di finally)
 ```
 
 - Nama folder proyek dan file berupa ID acak; judul hanya ada di database.
-- Path aset disimpan **relatif** terhadap folder proyek (`assets.local_path`), sehingga proyek bisa disalin utuh.
-- Menghapus proyek menghapus foldernya.
-- Folder data lama `Studio Cerita` dipindahkan otomatis ke `Bang Story` saat pertama dibuka (`useDataFolder`).
-
-### Protokol `studio://`
-
-Renderer tidak memuat file lewat `file://`. Aset dan font disajikan oleh protokol khusus (`src/main/protocol.ts`)
-dengan dukungan HTTP Range (supaya audio dan video bisa di-seek):
-
-- `studio://asset/<id-proyek>/<path-relatif>`, dibuat oleh `assetUrl()` di `paths.ts`
-- `studio://fonts/<file>.ttf`, font caption untuk `@font-face` di `styles.css`
-
-## Simpan otomatis
-
-Renderer menyimpan perubahan proyek sebagai **snapshot** (`projects:save` → `saveSnapshot` di `repo.ts`):
-proyek, pemeran, dan klip. Penyimpanan berjalan 1,2 detik setelah perubahan terakhir, atau langsung dengan Ctrl+S
-atau `flush()`.
-
-Kolom aset klip (`image_asset_id`, `video_asset_id`, `audio_asset_id`) **tidak** ikut snapshot. Kolom itu milik
-proses utama (hasil job, `setActive`, `split`) dan diubah dengan `patchClip` + `emit.clip`. Panggil `flush()`
-sebelum IPC yang membaca klip dari database (generate, split, ekspor), supaya main melihat versi terbaru.
+- Path aset disimpan **relatif** terhadap folder proyek (`assets.local_path`), sehingga proyek bisa disalin atau
+  digandakan utuh (`duplicateProject`).
+- Menghapus proyek (`projects delete`) menghapus foldernya di disk sekaligus baris di database.
 
 ## Keamanan
 
-- **CSP** di `src/renderer/index.html`: skrip hanya dari aplikasi sendiri; gambar/media dari `studio:`, `blob:`,
-  `https:`; iframe hanya `https://www.youtube.com` (video tutorial di halaman About).
-- **Navigasi** jendela utama ke luar aplikasi diblok (`will-navigate`); `window.open` dibuka di browser bawaan
-  hanya untuk URL https (`setWindowOpenHandler` → `shell.openExternal`).
-- **Kunci API** dienkripsi dengan Electron `safeStorage` (DPAPI di Windows, terikat akun pengguna) di tabel
-  `secrets`. Lihat [layanan-ai.md](layanan-ai.md#kunci-api-byok).
-- **YouTube embed**: permintaan ke `https://www.youtube.com/embed/*` diberi header Referer berisi ID aplikasi
-  (`identifyToYouTube` di `index.ts`); tanpa itu YouTube menolak dengan Error 153.
-
-## Switch Chromium
-
-Di `src/main/index.ts`:
-
-- `disable-direct-composition-video-overlays`: video tidak diserahkan ke overlay hardware Windows, yang
-  membulatkan posisi ke piksel bulat dan membuat gerak kamera di atas video bergetar di pratinjau.
-- Dev harness (`prepareHarness`) menambah switch supaya jendela uji tetap menggambar walau tertutup jendela lain.
+- **Prioritas kunci API (BYOK)**: `secrets.ts` memeriksa environment variable (termasuk `.env` di direktori kerja)
+  terlebih dahulu sebelum membaca tabel `secrets` di `studio.db`.
+- **Izin file database**: di POSIX (Linux/macOS), `db/index.ts` mengatur permission `studio.db` ke `0o600` agar hanya
+  bisa dibaca oleh pemilik akun.
+- **Masking**: `keyStatuses()` hanya menampilkan potongan kunci termasking (`preview`), dan `--json` tidak pernah
+  membocorkan kunci mentah.
+- **Input prompt rahasia**: `bang-story config set-key <provider>` tanpa argumen kunci membaca input lewat prompt
+  tersembunyi (`@clack/prompts` password) atau stdin (untuk piping), sehingga kunci tidak tercatat di riwayat shell.
